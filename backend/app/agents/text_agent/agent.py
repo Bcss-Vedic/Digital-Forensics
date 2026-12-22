@@ -10,7 +10,8 @@ from app.core.config import get_settings
 from app.models.artefacts import Conversation
 from app.schemas.agents import AgentOutput
 from app.services.ai.llm_gateway import LocalLLMGateway
-from app.services.connections import check_ollama_connection
+from app.services.connections import check_ollama_connection, check_qdrant_connection
+from app.services.search.vector_store import CaseVectorStore
 
 
 class TextConversationAgent:
@@ -70,10 +71,24 @@ class TextConversationAgent:
         ]
 
         if check_ollama_connection().healthy:
+            selected_lines = context_lines[:50]
+            if check_qdrant_connection().healthy:
+                try:
+                    hits = CaseVectorStore().search_case(case_id=case_id, query=question, limit=30)
+                    semantic_lines = [
+                        str(h.get("text")) for h in hits if h.get("text")
+                    ]
+                    if semantic_lines:
+                        selected_lines = semantic_lines + [
+                            line for line in context_lines[:20] if line not in semantic_lines
+                        ]
+                except Exception as exc:
+                    limitations.append(f"Qdrant semantic retrieval skipped: {exc}")
+
             system_prompt, prompt = get_prompt_registry().render(
                 self.agent_name,
                 question=question,
-                messages_context="\n".join(context_lines[:50]),
+                messages_context="\n".join(selected_lines[:50]),
             )
             try:
                 resp = self.gateway.generate(prompt=prompt, system_prompt=system_prompt)

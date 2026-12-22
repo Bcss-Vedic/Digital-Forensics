@@ -13,6 +13,7 @@ from app.agents.image_agent.agent import ImageOCRAgent
 from app.agents.video_agent.agent import VideoAgent
 from app.database.session import SessionLocal
 from app.models.job import ProcessingJob
+from app.services.search.indexing_service import CaseIndexingService
 from app.workers.celery_app import celery_app
 
 
@@ -26,6 +27,7 @@ def run_multimodal_pipeline(
     doc_out = DocumentAgent().analyze_case(db, case_id, base_dir)
     cnt_out = ContactCallAgent().analyze_case(db, case_id)
     db.commit()
+    index_stats = CaseIndexingService().index_case(db, case_id)
     return {
         "case_id": str(case_id),
         "images_analyzed": len(img_out),
@@ -33,6 +35,7 @@ def run_multimodal_pipeline(
         "videos_analyzed": len(vid_out),
         "documents_analyzed": len(doc_out),
         "contact_call_summary": cnt_out.observation,
+        "vector_indexed": index_stats,
     }
 
 

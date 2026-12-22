@@ -19,6 +19,7 @@ from app.schemas.extraction import InventoryBreakdown
 from app.services.ingestion.storage_service import ImmutableStorageService
 from app.services.normalization.artefact_normalizer import ArtefactNormalizer
 from app.services.parsing.registry import ParserAdapterRegistry
+from app.services.search.indexing_service import CaseIndexingService
 
 logger = get_logger(__name__)
 
@@ -268,6 +269,7 @@ class IngestionService:
 
             db.flush()
             norm_counts = self.normalizer.normalize_extraction_records(db, extraction.id)
+            index_stats = CaseIndexingService().index_case(db, extraction.case_id)
 
             job.processed_items = processed
             job.failed_items = failed
@@ -277,6 +279,7 @@ class IngestionService:
                 "adapter": parsed.adapter_name,
                 "warnings": parsed.warnings,
                 "normalized": norm_counts,
+                "vector_indexed": index_stats,
             }
             extraction.status = "completed"
             extraction.summary_stats_json = {

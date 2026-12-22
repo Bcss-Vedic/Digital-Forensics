@@ -17,6 +17,8 @@ from app.schemas.agents import (
     TerminologyCreateRequest,
     TerminologyResponse,
 )
+from app.services.search.indexing_service import CaseIndexingService
+from app.services.search.vector_store import CaseVectorStore
 from app.workers.multimodal_tasks import analyze_case_multimodal_task, run_multimodal_pipeline
 from app.workflows.investigation_graph import InvestigationWorkflow
 
@@ -177,3 +179,24 @@ def trigger_multimodal_analysis(
         return {"job_id": str(job.id), "celery_task_id": task.id, "status": "queued"}
 
     return run_multimodal_pipeline(db, case_id)
+
+
+@router.post("/cases/{case_id}/index-vectors")
+def index_case_vectors(
+    case_id: uuid.UUID, db: Session = Depends(get_db)
+) -> dict:
+    """Index all case messages, OCR, visual observations, transcripts, and docs into Qdrant."""
+    case = db.get(Case, case_id)
+    if not case:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found")
+    return CaseIndexingService().index_case(db, case_id)
+
+
+@router.get("/search/semantic")
+def semantic_search_case(
+    case_id: uuid.UUID = Query(...),
+    q: str = Query(..., min_length=2),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[dict]:
+    """Run case-filtered semantic search in Qdrant."""
+    return CaseVectorStore().search_case(case_id=case_id, query=q, limit=limit)

@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Backend 
+backend/.venv
+backend/.pytest_cache
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment & Secrets
+.env
+.env.local
+.env.example
+production.env
+
+# Evidence Storage (never commit case evidence or derivatives)
+storage/originals/*
+!storage/originals/.gitkeep
+storage/derivatives/*
+!storage/derivatives/.gitkeep
+storage/thumbnails/*
+!storage/thumbnails/.gitkeep
+storage/transcripts/*
+!storage/transcripts/.gitkeep
+storage/reports/*
+!storage/reports/.gitkeep
+storage/manifests/*
+!storage/manifests/.gitkeep
+
+# Local DB / Logs
+*.db
+*.sqlite3
+*.log
+logs/

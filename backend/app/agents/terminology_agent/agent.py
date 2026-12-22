@@ -7,28 +7,11 @@ from collections import Counter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents.terminology_lexicon import get_terminology_lexicon
 from app.core.config import get_settings
 from app.models.artefacts import Message
 from app.models.investigation import TerminologyCandidate
 from app.schemas.agents import AgentOutput
-
-CURATED_MULTILINGUAL_HINTS: dict[str, dict] = {
-    "bhai": {
-        "language": "Hindi/Urdu (transliterated)",
-        "possible_meanings": ["Brother / friend / informal address"],
-        "benign_alternatives": ["Common colloquial greeting among acquaintances or colleagues."],
-    },
-    "packet": {
-        "language": "English / code-switched",
-        "possible_meanings": ["Physical parcel / courier package", "Informal item reference"],
-        "benign_alternatives": ["Standard e-commerce, courier, or logistics delivery."],
-    },
-    "ledger": {
-        "language": "English",
-        "possible_meanings": ["Accounting book / financial record", "Inventory log"],
-        "benign_alternatives": ["Routine business bookkeeping or shop inventory tracking."],
-    },
-}
 
 
 class ContextualTerminologyAgent:
@@ -73,41 +56,53 @@ class ContextualTerminologyAgent:
                     }
                 )
 
+        lexicon = get_terminology_lexicon()
         discovered: list[str] = []
         evidence_ids: list[str] = []
         source_refs: list[str] = []
         supporting: list[dict] = []
 
-        for term, hint in CURATED_MULTILINGUAL_HINTS.items():
-            if token_counts.get(term, 0) > 0:
-                discovered.append(term)
-                examples = token_examples.get(term, [])
-                for ex in examples:
-                    evidence_ids.append(ex["evidence_record_id"])
-                    source_refs.append(ex["original_source_record_id"])
-                    supporting.append({"term": term, **ex})
+        for term, entry in lexicon.items():
+            matched_tokens = [a for a in entry.aliases if token_counts.get(a, 0) > 0]
+            if not matched_tokens:
+                continue
 
-                existing = db.scalar(
-                    select(TerminologyCandidate).where(
-                        TerminologyCandidate.case_id == case_id,
-                        TerminologyCandidate.term == term,
+            total_freq = sum(token_counts[a] for a in matched_tokens)
+            examples: list[dict] = []
+            seen_eids: set[str] = set()
+            for tok in matched_tokens:
+                for ex in token_examples.get(tok, []):
+                    if ex["evidence_record_id"] not in seen_eids:
+                        seen_eids.add(ex["evidence_record_id"])
+                        examples.append(ex)
+
+            discovered.append(term)
+            for ex in examples:
+                evidence_ids.append(ex["evidence_record_id"])
+                source_refs.append(ex["original_source_record_id"])
+                supporting.append({"term": term, "category": entry.category, **ex})
+
+            existing = db.scalar(
+                select(TerminologyCandidate).where(
+                    TerminologyCandidate.case_id == case_id,
+                    TerminologyCandidate.term == term,
+                )
+            )
+            if not existing:
+                db.add(
+                    TerminologyCandidate(
+                        case_id=case_id,
+                        term=term,
+                        language=entry.language,
+                        frequency=total_freq,
+                        possible_meanings_json=list(entry.possible_meanings),
+                        supporting_examples_json=examples[:25],
+                        contradicting_examples_json=[],
+                        alternative_interpretations_json=list(entry.benign_alternatives),
+                        review_status="pending",
+                        confidence_score=0.5,
                     )
                 )
-                if not existing:
-                    db.add(
-                        TerminologyCandidate(
-                            case_id=case_id,
-                            term=term,
-                            language=hint["language"],
-                            frequency=token_counts[term],
-                            possible_meanings_json=hint["possible_meanings"],
-                            supporting_examples_json=examples,
-                            contradicting_examples_json=[],
-                            alternative_interpretations_json=hint["benign_alternatives"],
-                            review_status="pending",
-                            confidence_score=0.5,
-                        )
-                    )
 
         db.flush()
         obs = (

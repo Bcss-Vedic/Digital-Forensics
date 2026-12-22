@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, PointStruct, VectorParams
 
+from app.agents.terminology_lexicon import expand_query_with_lexicon
 from app.core.config import get_settings
 from app.services.ai.embedding_service import MultilingualEmbeddingService
 from app.services.connections import get_qdrant_client
@@ -66,10 +67,12 @@ class CaseVectorStore:
         case_id: uuid.UUID,
         query: str,
         limit: int = 10,
+        expand_lexicon: bool = True,
     ) -> list[dict[str, Any]]:
-        """Semantic search strictly filtered to case_id."""
+        """Semantic search strictly filtered to case_id, optionally expanded with lexicon terms."""
         client = get_qdrant_client()
-        query_vec = self.embeddings.embed_texts([query])[0]
+        effective_query = expand_query_with_lexicon(query) if expand_lexicon else query
+        query_vec = self.embeddings.embed_texts([effective_query])[0]
         case_filter = Filter(
             must=[FieldCondition(key="case_id", match=MatchValue(value=str(case_id)))]
         )
