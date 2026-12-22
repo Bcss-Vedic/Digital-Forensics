@@ -28,3 +28,9 @@ sudo systemctl start forensics-celery.service
 sudo systemctl status forensics-celery.service
 journalctl -u forensics-celery.service -f
 sudo systemctl restart forensics-celery.service
+
+
+RSYNC COMMANDS 
+
+rsync -avz --exclude '__pycache__' /home/vedic/Documents/Digital-forensic-Project/Codes/Vedic-code/backend/app/agents/ \
+  tgeagle@192.168.103.10:/data/Vedic-code/backend/app/agents/

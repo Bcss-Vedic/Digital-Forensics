@@ -7,6 +7,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents.media_filter import is_investigative_user_media
 from app.core.config import get_settings
 from app.models.artefacts import AudioTranscript, MediaAsset
 from app.schemas.agents import AgentOutput
@@ -26,7 +27,7 @@ class AudioAgent:
         if cls._cached_model is None:
             from faster_whisper import WhisperModel
 
-            cls._cached_model = WhisperModel("base", device="auto", compute_type="int8")
+            cls._cached_model = WhisperModel("large-v3", device="auto", compute_type="int8")
         return cls._cached_model
 
     def process_asset(
@@ -111,7 +112,9 @@ class AudioAgent:
             )
         ).all()
         outputs: list[AgentOutput] = []
-        for a in assets:
+        for idx, a in enumerate(assets, start=1):
+            if not is_investigative_user_media(a.file_reference):
+                continue
             candidate: Optional[Path] = None
             if a.file_reference:
                 root = base_dir or (
@@ -122,4 +125,6 @@ class AudioAgent:
                 )
                 candidate = root / a.file_reference
             outputs.append(self.process_asset(db, a, candidate))
+            if idx % 25 == 0:
+                db.commit()
         return outputs

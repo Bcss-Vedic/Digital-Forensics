@@ -9,6 +9,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents.media_filter import encode_image_for_vlm, is_investigative_user_media
 from app.core.config import get_settings
 from app.models.artefacts import MediaAsset
 from app.schemas.agents import AgentOutput
@@ -17,21 +18,12 @@ from app.services.connections import check_ollama_connection
 
 
 class ImageOCRAgent:
-    """Processes images: metadata, OCR (PaddleOCR), near-duplicate hash, and visual observations."""
+    """Processes images: metadata (Pillow), SHA-256, and VLM OCR + visual observations."""
 
     agent_name = "image_ocr_agent"
-    _cached_ocr = None
 
     def __init__(self) -> None:
         self.settings = get_settings()
-
-    @classmethod
-    def _get_ocr_engine(cls):
-        if cls._cached_ocr is None:
-            from paddleocr import PaddleOCR
-
-            cls._cached_ocr = PaddleOCR(use_angle_cls=True, lang="en", show_log=False)
-        return cls._cached_ocr
 
     def process_asset(
         self, db: Session, asset: MediaAsset, file_path: Optional[Path] = None
@@ -57,41 +49,39 @@ class ImageOCRAgent:
             except Exception as exc:
                 limitations.append(f"Image metadata read error: {exc}")
 
-            # OCR via PaddleOCR if installed
-            try:
-                ocr_engine = self._get_ocr_engine()
-                result = ocr_engine.ocr(str(file_path), cls=True)
-                lines = [
-                    line[1][0]
-                    for page in (result or [])
-                    for line in (page or [])
-                    if line and len(line) > 1
-                ]
-                ocr_text = "\n".join(lines) if lines else None
-            except ImportError:
-                limitations.append("PaddleOCR not installed; OCR skipped.")
-            except Exception as exc:
-                limitations.append(f"PaddleOCR error: {exc}")
-
             metadata["content_sha256"] = hashlib.sha256(file_path.read_bytes()).hexdigest()
 
-            # Visual observation via local Vision LLM (Ollama) when reachable
+            # Visual observation & VLM OCR via local Vision LLM (Ollama) when reachable
             if check_ollama_connection().healthy:
                 try:
-                    img_b64 = base64.b64encode(file_path.read_bytes()).decode("ascii")
+                    import json as _json
+
+                    img_b64 = encode_image_for_vlm(file_path, max_dim=1024)
                     vlm_prompt = (
-                        "Describe only directly visible objects, packaging, substances, scales, "
-                        "currency, documents, or legible text in this image neutrally. "
-                        "Do not assume guilt or intent; state any visual ambiguity."
+                        "Return JSON with two keys: "
+                        '"ocr_text" (all legible text visible in the image, or empty string) and '
+                        '"visual_description" (neutral description of visible objects, packaging, '
+                        "substances, scales, currency, or documents without assuming guilt)."
                     )
                     vlm_resp = LocalLLMGateway().generate(
                         prompt=vlm_prompt,
                         model=self.settings.llm_vision_model,
                         images=[img_b64],
                         temperature=0.1,
+                        json_mode=True,
                     )
-                    if vlm_resp.text.strip():
-                        observations.append(vlm_resp.text.strip())
+                    raw_text = vlm_resp.text.strip()
+                    try:
+                        parsed = _json.loads(raw_text)
+                        vlm_ocr = str(parsed.get("ocr_text") or "").strip()
+                        vlm_desc = str(parsed.get("visual_description") or "").strip()
+                        if vlm_ocr and not ocr_text:
+                            ocr_text = vlm_ocr
+                        if vlm_desc:
+                            observations.append(vlm_desc)
+                    except Exception:
+                        if raw_text:
+                            observations.append(raw_text)
                 except Exception as exc:
                     limitations.append(f"Vision LLM analysis skipped: {exc}")
         else:
@@ -132,7 +122,9 @@ class ImageOCRAgent:
             )
         ).all()
         outputs: list[AgentOutput] = []
-        for asset in assets:
+        for idx, asset in enumerate(assets, start=1):
+            if not is_investigative_user_media(asset.file_reference):
+                continue
             candidate: Optional[Path] = None
             if asset.file_reference:
                 root = base_dir or (
@@ -143,4 +135,6 @@ class ImageOCRAgent:
                 )
                 candidate = root / asset.file_reference
             outputs.append(self.process_asset(db, asset, candidate))
+            if idx % 25 == 0:
+                db.commit()
         return outputs

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.audio_agent.agent import AudioAgent
+from app.agents.media_filter import encode_image_for_vlm
 from app.core.config import get_settings
 from app.models.artefacts import MediaAsset, VideoFrame
 from app.schemas.agents import AgentOutput
@@ -60,17 +61,30 @@ class VideoAgent:
                     frame_file = out_dir / f"frame_{frames_extracted:03d}.jpg"
                     cv2.imwrite(str(frame_file), frame)
                     frame_obs = "Extracted keyframe"
+                    frame_ocr: Optional[str] = None
                     if gateway is not None:
                         try:
-                            b64 = base64.b64encode(frame_file.read_bytes()).decode("ascii")
+                            import json as _json
+
+                            b64 = encode_image_for_vlm(frame_file, max_dim=1024)
                             vlm_resp = gateway.generate(
-                                prompt="Describe visible objects, packaging, or text in this video frame neutrally.",
+                                prompt=(
+                                    'Return JSON with keys "ocr_text" (visible text or "") and '
+                                    '"visual_description" (neutral description of visible objects/scene).'
+                                ),
                                 model=self.settings.llm_vision_model,
                                 images=[b64],
                                 temperature=0.1,
+                                json_mode=True,
                             )
-                            if vlm_resp.text.strip():
-                                frame_obs = vlm_resp.text.strip()
+                            raw_text = vlm_resp.text.strip()
+                            try:
+                                parsed = _json.loads(raw_text)
+                                frame_ocr = str(parsed.get("ocr_text") or "").strip() or None
+                                frame_obs = str(parsed.get("visual_description") or "").strip() or frame_obs
+                            except Exception:
+                                if raw_text:
+                                    frame_obs = raw_text
                         except Exception as exc:
                             limitations.append(f"Frame {idx} VLM skipped: {exc}")
                     db.add(
@@ -80,6 +94,7 @@ class VideoAgent:
                             frame_index=idx,
                             timestamp_seconds=round(idx / fps, 2),
                             frame_path=str(frame_file),
+                            ocr_text=frame_ocr,
                             observation=frame_obs,
                         )
                     )

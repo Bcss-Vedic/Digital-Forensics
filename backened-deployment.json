@@ -28,3 +28,8 @@ journalctl -u forensics-backend.service -f
 sudo systemctl restart forensics-backend.service
 
 curl http: //localhost:8000/api/v1/health
+
+
+RSYNC COMMANDS
+
+rsync -avz --exclude '__pycache__' /home/vedic/Documents/Digital-forensic-Project/Codes/Vedic-code/backend/app/agents/   anb@192.168.103.112:/data-drive/Vedic-code/backend/app/agents/
