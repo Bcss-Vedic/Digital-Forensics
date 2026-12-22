@@ -1,0 +1,30 @@
+sudo nano /etc/systemd/system/forensics-backend.service  (192.168.103.112)
+
+[Unit
+]
+Description=Local Forensics Investigation Platform - FastAPI Backend
+After=network.target postgresql.service redis-server.service
+
+[Service
+]
+User=anb
+Group=anb
+WorkingDirectory=/data-drive/Vedic-code/backend
+EnvironmentFile=/data-drive/Vedic-code/.env
+ExecStart=/data-drive/Vedic-code/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+Restart=always
+RestartSec=5
+
+[Install
+]
+WantedBy=multi-user.target
+
+sudo systemctl daemon-reload
+sudo systemctl list-units --type=service
+sudo systemctl enable --now forensics-backend.service
+sudo systemctl start forensics-backend.service
+sudo systemctl status forensics-backend.service
+journalctl -u forensics-backend.service -f
+sudo systemctl restart forensics-backend.service
+
+curl http: //localhost:8000/api/v1/health

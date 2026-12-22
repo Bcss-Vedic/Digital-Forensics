@@ -1,0 +1,30 @@
+sudo nano /etc/systemd/system/forensics-frontend.service (192.168.103.112)
+
+[Unit
+]
+Description=Local Forensics Investigation Platform - React Frontend
+After=network.target forensics-backend.service
+
+[Service
+]
+User=anb
+Group=anb
+WorkingDirectory=/data-drive/Vedic-code/frontend
+ExecStart=/usr/bin/npm run dev -- --host 0.0.0.0 --port 5173
+Restart=always
+RestartSec=5
+
+[Install
+]
+WantedBy=multi-user.target
+
+
+
+
+sudo systemctl daemon-reload
+sudo systemctl list-units --type=service
+sudo systemctl enable --now forensics-frontend.service
+sudo systemctl start forensics-frontend.service
+sudo systemctl status forensics-frontend.service
+journalctl -u forensics-frontend.service -f
+sudo systemctl restart forensics-frontend.service

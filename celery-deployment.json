@@ -1,0 +1,30 @@
+sudo nano /etc/systemd/system/forensics-celery.service (192.168.103.10)
+
+
+[Unit
+]
+Description=Local Forensics Platform - Celery GPU Worker
+After=network.target
+
+[Service
+]
+User=tgeagle
+Group=tgeagle
+WorkingDirectory=/data/Vedic-code/backend
+EnvironmentFile=/data/Vedic-code/backend/.env
+ExecStart=/data/Vedic-code/backend/.venv/bin/celery -A app.workers.celery_app:celery_app worker --loglevel=info
+Restart=always
+RestartSec=5
+
+[Install
+]
+WantedBy=multi-user.target
+
+
+sudo systemctl daemon-reload
+sudo systemctl list-units --type=service
+sudo systemctl enable --now forensics-celery.service
+sudo systemctl start forensics-celery.service
+sudo systemctl status forensics-celery.service
+journalctl -u forensics-celery.service -f
+sudo systemctl restart forensics-celery.service
