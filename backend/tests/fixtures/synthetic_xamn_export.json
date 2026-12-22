@@ -1,0 +1,97 @@
+{
+  "export_schema": "synthetic_xamn_v1",
+  "notice": "SYNTHETIC TEST FIXTURE ONLY - NOT A REAL XRY/XAMN EXTRACTION",
+  "export_metadata": {
+    "exported_at": "2026-12-10T10:30:00+05:30",
+    "tool": "SyntheticXAMNFixtureGenerator",
+    "version": "1.0"
+  },
+  "device": {
+    "label": "Test Device Alpha",
+    "manufacturer": "Google",
+    "model": "Pixel 8",
+    "os_name": "Android",
+    "os_version": "14",
+    "imei": "350000000000001",
+    "serial_number": "SYNTH-PIX8-001"
+  },
+  "artefacts": [
+    {
+      "record_id": "XAMN-MSG-0001",
+      "type": "whatsapp_message",
+      "application": "WhatsApp",
+      "timestamp": "2026-12-09T14:15:00+05:30",
+      "timezone": "Asia/Kolkata",
+      "conversation_id": "conv-wa-100",
+      "sender": "+919876543210",
+      "recipient": "+919811112222",
+      "body": "Bhai, the courier packet reached Sector 18 warehouse. Keep the green ledger ready.",
+      "attachments": ["media/IMG_001.jpg"]
+    },
+    {
+      "record_id": "XAMN-MSG-0002",
+      "type": "whatsapp_message",
+      "application": "WhatsApp",
+      "timestamp": "2026-12-09T14:17:30+05:30",
+      "timezone": "Asia/Kolkata",
+      "conversation_id": "conv-wa-100",
+      "sender": "+919811112222",
+      "recipient": "+919876543210",
+      "body": "Ok, I will check the invoice PDF and call you at 5 PM.",
+      "attachments": ["docs/invoice_442.pdf"]
+    },
+    {
+      "record_id": "XAMN-SMS-0003",
+      "type": "sms",
+      "application": "Messages",
+      "timestamp": "2026-12-09T16:05:00+05:30",
+      "timezone": "Asia/Kolkata",
+      "conversation_id": "conv-sms-200",
+      "sender": "+919876543210",
+      "recipient": "+919811112222",
+      "body": "Running 10 mins late near metro gate 2."
+    },
+    {
+      "record_id": "XAMN-CNT-0004",
+      "type": "contact",
+      "application": "Contacts",
+      "name": "Rohan Sharma",
+      "phone_numbers": ["+919811112222"],
+      "emails": ["rohan.sharma@example.com"]
+    },
+    {
+      "record_id": "XAMN-CALL-0005",
+      "type": "call_log",
+      "application": "Phone",
+      "timestamp": "2026-12-09T17:02:10+05:30",
+      "timezone": "Asia/Kolkata",
+      "direction": "outgoing",
+      "caller": "+919876543210",
+      "callee": "+919811112222",
+      "duration_seconds": 142
+    },
+    {
+      "record_id": "XAMN-IMG-0006",
+      "type": "image",
+      "application": "Gallery",
+      "timestamp": "2026-12-09T14:12:00+05:30",
+      "timezone": "Asia/Kolkata",
+      "file_reference": "media/IMG_001.jpg"
+    },
+    {
+      "record_id": "XAMN-DOC-0007",
+      "type": "document",
+      "application": "Files",
+      "timestamp": "2026-12-09T14:00:00+05:30",
+      "timezone": "Asia/Kolkata",
+      "file_reference": "docs/invoice_442.pdf"
+    },
+    {
+      "record_id": "XAMN-UNSUP-0008",
+      "type": "proprietary_health_blob",
+      "application": "UnknownHealthApp",
+      "timestamp": "2026-12-09T12:00:00Z",
+      "raw_hex_preview": "deadbeef0102"
+    }
+  ]
+}
