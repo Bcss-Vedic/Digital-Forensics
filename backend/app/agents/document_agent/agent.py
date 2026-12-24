@@ -138,6 +138,8 @@ class DocumentAgent:
         docs = db.scalars(select(Document).where(Document.case_id == case_id)).all()
         outputs: list[AgentOutput] = []
         for d in docs:
+            if d.page_count > 0:
+                continue
             candidate: Optional[Path] = None
             if d.file_reference:
                 root = base_dir or (

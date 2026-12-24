@@ -149,6 +149,8 @@ class VideoAgent:
         ).all()
         outputs: list[AgentOutput] = []
         for a in assets:
+            if db.scalar(select(VideoFrame.id).where(VideoFrame.media_asset_id == a.id)):
+                continue
             candidate: Optional[Path] = None
             if a.file_reference:
                 root = base_dir or (
