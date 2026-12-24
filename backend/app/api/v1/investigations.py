@@ -19,7 +19,7 @@ from app.schemas.agents import (
 )
 from app.services.search.indexing_service import CaseIndexingService
 from app.services.search.vector_store import CaseVectorStore
-from app.workers.multimodal_tasks import analyze_case_multimodal_task, run_multimodal_pipeline
+from app.workers.multimodal_tasks import dispatch_parallel_multimodal, run_multimodal_pipeline
 from app.workflows.investigation_graph import InvestigationWorkflow
 
 router = APIRouter(tags=["Investigation & Findings"])
@@ -167,16 +167,16 @@ def trigger_multimodal_analysis(
     if async_mode:
         job = ProcessingJob(
             case_id=case_id,
-            job_type="multimodal_analysis",
-            status="queued",
+            job_type="multimodal_parallel",
+            status="running",
         )
         db.add(job)
         db.commit()
         db.refresh(job)
-        task = analyze_case_multimodal_task.delay(str(case_id), str(job.id))
-        job.celery_task_id = task.id
+        task_id = dispatch_parallel_multimodal(case_id, job.id)
+        job.celery_task_id = task_id
         db.commit()
-        return {"job_id": str(job.id), "celery_task_id": task.id, "status": "queued"}
+        return {"job_id": str(job.id), "celery_task_id": task_id, "status": "running_parallel"}
 
     return run_multimodal_pipeline(db, case_id)
 

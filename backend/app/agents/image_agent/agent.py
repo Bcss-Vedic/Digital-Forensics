@@ -125,6 +125,8 @@ class ImageOCRAgent:
         for idx, asset in enumerate(assets, start=1):
             if not is_investigative_user_media(asset.file_reference):
                 continue
+            if asset.ocr_text is not None:
+                continue
             candidate: Optional[Path] = None
             if asset.file_reference:
                 root = base_dir or (
