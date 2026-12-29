@@ -15,6 +15,7 @@ from app.models.artefacts import (
     Message,
     VideoFrame,
 )
+from app.models.graph import Entity, EntityRelationship
 from app.services.connections import check_qdrant_connection
 from app.services.search.vector_store import CaseVectorStore
 
@@ -125,6 +126,34 @@ class CaseIndexingService:
                     "original_source_record_id": doc.original_source_record_id if doc else str(pg.document_id),
                     "evidence_type": "document_page",
                     "text": f"[Page {pg.page_number}] {pg.extracted_text}",
+                }
+            )
+
+        # 6. Knowledge Graph Entities (for GraphRAG semantic entry points)
+        entities = db.scalars(select(Entity).where(Entity.case_id == case_id)).all()
+        for ent in entities:
+            first_ev = ent.source_evidence_ids_json[0] if ent.source_evidence_ids_json else ent.id
+            items.append(
+                {
+                    "point_id": self._point_id("graph_entity", ent.id),
+                    "evidence_record_id": first_ev,
+                    "original_source_record_id": f"{ent.entity_type}:{ent.canonical_value}",
+                    "evidence_type": "graph_entity",
+                    "text": f"[Entity {ent.entity_type}] {ent.display_label} ({ent.canonical_value})",
+                }
+            )
+
+        # 7. Knowledge Graph Relationships (for GraphRAG semantic entry points)
+        rels = db.scalars(select(EntityRelationship).where(EntityRelationship.case_id == case_id)).all()
+        for rel in rels:
+            first_ev = rel.supporting_evidence_ids_json[0] if rel.supporting_evidence_ids_json else rel.id
+            items.append(
+                {
+                    "point_id": self._point_id("graph_rel", rel.id),
+                    "evidence_record_id": first_ev,
+                    "original_source_record_id": rel.source_node,
+                    "evidence_type": "graph_relationship",
+                    "text": f"[{rel.source_node} -({rel.relationship_type})-> {rel.target_node}] {rel.explanation}",
                 }
             )
 

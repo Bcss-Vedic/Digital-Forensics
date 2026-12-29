@@ -1,7 +1,7 @@
-"""Service connection probes for Redis, Qdrant, and local LLM gateway (Ollama)."""
+"""Service connection probes for Redis, Qdrant, Neo4j, and local LLM gateway (Ollama)."""
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
 import redis
@@ -73,3 +73,31 @@ def check_ollama_connection() -> ServiceStatus:
         )
     except Exception as exc:
         return ServiceStatus(name="ollama", healthy=False, detail=str(exc))
+
+
+def get_neo4j_driver() -> Any:
+    """Create a Neo4j driver instance from environment configuration."""
+    from neo4j import GraphDatabase
+
+    settings = get_settings()
+    return GraphDatabase.driver(
+        settings.neo4j_uri,
+        auth=(settings.neo4j_user, settings.neo4j_password),
+        connection_timeout=3.0,
+    )
+
+
+def check_neo4j_connection() -> ServiceStatus:
+    """Verify Neo4j Bolt connectivity."""
+    settings = get_settings()
+    try:
+        driver = get_neo4j_driver()
+        try:
+            driver.verify_connectivity()
+            return ServiceStatus(name="neo4j", healthy=True, detail=f"Connected ({settings.neo4j_uri})")
+        finally:
+            driver.close()
+    except ImportError:
+        return ServiceStatus(name="neo4j", healthy=False, detail="neo4j driver not installed")
+    except Exception as exc:
+        return ServiceStatus(name="neo4j", healthy=False, detail=str(exc))
