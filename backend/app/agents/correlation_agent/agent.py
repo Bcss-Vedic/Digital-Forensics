@@ -5,10 +5,20 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.artefacts import CallLog, Contact, Document, MediaAsset, Message
+from app.models.artefacts import CallLog, Contact, Document, DocumentPage, MediaAsset, Message
 from app.models.graph import EntityRelationship
 from app.schemas.agents import AgentOutput
+from app.services.graph.entity_patterns import extract_financial_identifiers
+from app.services.graph.graph_engine import KnowledgeGraphEngine
 from app.services.normalization.artefact_normalizer import normalize_phone_number
+
+
+_FIN_REL_MAP = {
+    "upi_id": ("upi", "mentions_upi"),
+    "ifsc_code": ("ifsc", "mentions_ifsc"),
+    "txn_ref": ("txn", "mentions_transaction"),
+    "bank_account": ("bank_acct", "mentions_bank_account"),
+}
 
 
 class CorrelationAgent:
@@ -80,6 +90,35 @@ class CorrelationAgent:
                     [str(msg.evidence_record_id)],
                     f"Phone number {msg.sender} sent message {msg.original_source_record_id}.",
                     "exact_identifier_match",
+                    "high",
+                    True,
+                )
+                rel_count += 1
+            if msg.recipient:
+                self._add_rel(
+                    db,
+                    case_id,
+                    msg_node,
+                    f"phone:{normalize_phone_number(msg.recipient)}",
+                    "addressed_to_number",
+                    [str(msg.evidence_record_id)],
+                    f"Message {msg.original_source_record_id} was addressed to {msg.recipient}.",
+                    "exact_identifier_match",
+                    "high",
+                    True,
+                )
+                rel_count += 1
+            for ent_type, ent_val in extract_financial_identifiers(msg.body):
+                prefix, rel_type = _FIN_REL_MAP[ent_type]
+                self._add_rel(
+                    db,
+                    case_id,
+                    msg_node,
+                    f"{prefix}:{ent_val}",
+                    rel_type,
+                    [str(msg.evidence_record_id)],
+                    f"Message {msg.original_source_record_id} explicitly mentions {ent_type} '{ent_val}'.",
+                    "explicit_identifier_extraction",
                     "high",
                     True,
                 )
@@ -166,7 +205,48 @@ class CorrelationAgent:
                 )
                 rel_count += 1
 
+        # 4. Media OCR & Document pages -> financial identifier relationships
+        for ma in media_assets:
+            for ent_type, ent_val in extract_financial_identifiers(ma.ocr_text):
+                prefix, rel_type = _FIN_REL_MAP[ent_type]
+                self._add_rel(
+                    db,
+                    case_id,
+                    f"media:{ma.original_source_record_id}",
+                    f"{prefix}:{ent_val}",
+                    rel_type,
+                    [str(ma.evidence_record_id)],
+                    f"Media OCR for {ma.original_source_record_id} contains {ent_type} '{ent_val}'.",
+                    "ocr_identifier_extraction",
+                    "moderate",
+                    True,
+                )
+                rel_count += 1
+
+        doc_map = {d.id: d for d in docs}
+        pages = db.scalars(select(DocumentPage).where(DocumentPage.case_id == case_id)).all()
+        for pg in pages:
+            doc = doc_map.get(pg.document_id)
+            if not doc:
+                continue
+            for ent_type, ent_val in extract_financial_identifiers(pg.extracted_text):
+                prefix, rel_type = _FIN_REL_MAP[ent_type]
+                self._add_rel(
+                    db,
+                    case_id,
+                    f"doc:{doc.original_source_record_id}",
+                    f"{prefix}:{ent_val}",
+                    rel_type,
+                    [str(doc.evidence_record_id)],
+                    f"Document {doc.original_source_record_id} (page {pg.page_number}) mentions {ent_type} '{ent_val}'.",
+                    "document_identifier_extraction",
+                    "high",
+                    True,
+                )
+                rel_count += 1
+
         db.flush()
+        KnowledgeGraphEngine().sync_case_to_neo4j(db, case_id)
         return AgentOutput(
             case_id=case_id,
             agent_name=self.agent_name,

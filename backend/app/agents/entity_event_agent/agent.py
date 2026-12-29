@@ -7,9 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.artefacts import CallLog, Contact, Document, MediaAsset, Message
+from app.models.artefacts import CallLog, Contact, Document, DocumentPage, MediaAsset, Message
 from app.models.graph import Entity, Event
 from app.schemas.agents import AgentOutput
+from app.services.graph.entity_patterns import extract_financial_identifiers
 from app.services.normalization.artefact_normalizer import normalize_phone_number
 
 
@@ -71,6 +72,8 @@ class EntityEventAgent:
             if m.body:
                 for loc_match in re.findall(r"\b(?:Sector\s+\d+|warehouse|metro\s+gate\s+\d+)\b", m.body, re.I):
                     self._upsert_entity(db, case_id, "location", loc_match.lower(), loc_match, eid, "moderate")
+                for ent_type, ent_val in extract_financial_identifiers(m.body):
+                    self._upsert_entity(db, case_id, ent_type, ent_val, ent_val, eid, "high")
 
             existing_ev = db.scalar(
                 select(Event).where(
@@ -133,9 +136,13 @@ class EntityEventAgent:
                     )
                 )
 
-        # 4. Media -> media_recording_time events
+        # 4. Media -> media_recording_time events + OCR financial entities
         media = db.scalars(select(MediaAsset).where(MediaAsset.case_id == case_id)).all()
         for ma in media:
+            for ent_type, ent_val in extract_financial_identifiers(ma.ocr_text):
+                self._upsert_entity(
+                    db, case_id, ent_type, ent_val, ent_val, str(ma.evidence_record_id), "moderate"
+                )
             existing_ev = db.scalar(
                 select(Event).where(
                     Event.case_id == case_id,
@@ -157,12 +164,22 @@ class EntityEventAgent:
                     )
                 )
 
-        # 5. Documents -> file_creation_time events (when timestamp exists on evidence_record)
+        # 5. Documents -> entities + extracted financial identifiers
         docs = db.scalars(select(Document).where(Document.case_id == case_id)).all()
+        doc_map = {d.id: d for d in docs}
         for d in docs:
             self._upsert_entity(
                 db, case_id, "document", d.file_reference or d.original_source_record_id, d.title or d.original_source_record_id, str(d.evidence_record_id), "high"
             )
+        pages = db.scalars(select(DocumentPage).where(DocumentPage.case_id == case_id)).all()
+        for pg in pages:
+            doc = doc_map.get(pg.document_id)
+            if not doc:
+                continue
+            for ent_type, ent_val in extract_financial_identifiers(pg.extracted_text):
+                self._upsert_entity(
+                    db, case_id, ent_type, ent_val, ent_val, str(doc.evidence_record_id), "high"
+                )
 
         db.flush()
         return AgentOutput(

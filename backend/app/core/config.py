@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     qdrant_port: int = 6333
     qdrant_collection_prefix: str = "forensics_"
 
+    # Neo4j (Local Knowledge Graph DB)
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j_user"
+    neo4j_password: str = "Bl00dM00n2027"
+    neo4j_database: str = "neo4j_db"
+
     # Local LLM Gateway (Ollama / vLLM)
     llm_provider: str = "ollama"
     ollama_base_url: str = "http://localhost:11434"

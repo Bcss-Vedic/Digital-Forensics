@@ -225,6 +225,7 @@ class XamnExtendedXmlAdapter(ExportParserAdapter):
             mapped_type = "whatsapp_message"
 
         file_ref: Optional[str] = None
+        attachment_refs: list[str] = []
         if view_type in {"sms_view", "chat_view"}:
             sender = group_from.get("telephone") or group_from.get("matched_name") or group_from.get("facebook_id")
             recipient = group_to.get("telephone") or group_to.get("matched_name") or group_to.get("facebook_id")
@@ -232,6 +233,20 @@ class XamnExtendedXmlAdapter(ExportParserAdapter):
             raw_meta["recipient"] = recipient
             raw_meta["body"] = props.get("text_body")
             raw_meta["conversation_id"] = props.get("related_thread_id") or f"{source_app or view_type}:{sender}:{recipient}"
+
+            def _add_attachment(fname: Optional[str]) -> None:
+                if not fname:
+                    return
+                resolved = media_index.get(fname, fname)
+                if resolved not in attachment_refs:
+                    attachment_refs.append(resolved)
+
+            if isinstance(props.get("file_name"), str):
+                _add_attachment(props["file_name"].strip())
+            for att in node_elem.findall("./attachments/attachment"):
+                for prop in att.findall("property"):
+                    if prop.attrib.get("type") == "file_name" and prop.text:
+                        _add_attachment(prop.text.strip())
         elif view_type == "contacts_view":
             phones = []
             for key in ("telephone", "cell_nr", "home_nr", "work_nr"):
@@ -262,6 +277,7 @@ class XamnExtendedXmlAdapter(ExportParserAdapter):
             original_file_reference=file_ref or xml_name,
             original_timestamp_raw=raw_ts,
             normalized_timestamp_utc=norm_ts,
+            attachment_references=attachment_refs,
             processing_status="pending",
             raw_metadata=raw_meta,
         )
