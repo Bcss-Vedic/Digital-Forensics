@@ -1,0 +1,17 @@
+PIL
+celery
+cv2
+docx
+faster_whisper
+httpx
+numpy
+openpyxl
+paramiko
+pydantic
+pydantic_settings
+pypdf
+qdrant_client
+redis
+sentence_transformers
+sqlalchemy
+structlog

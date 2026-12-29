@@ -1,0 +1,3 @@
+# Only needed for password authentication or transport = "paramiko".
+# SSH key authentication through the system OpenSSH client has no dependencies.
+paramiko==5.0.0

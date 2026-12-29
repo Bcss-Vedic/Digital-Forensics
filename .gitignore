@@ -45,3 +45,9 @@ storage/manifests/*
 *.sqlite3
 *.log
 logs/
+
+# Deployment utility (local configuration, credentials, artifacts)
+deployment/deploy_config.toml
+deployment/*.local.toml
+deployment/.df-deploy/
+deployment/artifacts/

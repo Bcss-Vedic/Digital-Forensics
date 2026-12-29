@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str = "redis://localhost:6379/0"
     celery_result_backend: str = "redis://localhost:6379/1"
+    celery_multimodal_queue: str = "forensics.multimodal"
 
     # Qdrant
     qdrant_host: str = "localhost"
