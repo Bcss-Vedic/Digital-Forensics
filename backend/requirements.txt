@@ -13,5 +13,7 @@ httpx>=0.28.0
 structlog>=24.4.0
 prometheus-fastapi-instrumentator>=7.0.0
 python-multipart>=0.0.17
+# Same encoder as the worker so API queries and indexing match worker-generated vectors.
+sentence-transformers>=2.2.0
 pytest>=8.3.0
 pytest-asyncio>=0.24.0

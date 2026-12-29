@@ -1,0 +1,85 @@
+# Deployment configuration.
+# Create your own copy with:  python deployment/deploy.py --init-config
+# deployment/deploy_config.toml is ignored by Git. Replace every <placeholder>.
+# Paste each server password in password.
+
+[local]
+repo_path = "<repository root, usually '..'>"
+python_executable = "<'auto' or path to Python 3.11+>"
+node_executable = "<'auto' or path to node>"
+npm_executable = "<'auto' or path to npm>"
+git_executable = "<'auto' or path to git>"
+output_dir = "<build output directory>"
+temp_dir = "<temporary build directory>"
+log_dir = "<log directory>"
+
+[release]
+prefix = "<release prefix>"
+worker_prefix = "<worker release prefix>"
+
+[build]
+runner = "<'wsl'>"
+wsl_distro = "<WSL distribution name>"
+wsl_user = "<WSL user>"
+wsl_mount_root = "<WSL automount root for Windows drives>"
+linux_python = "<Nuitka build interpreter>"
+linux_work_dir = "<scratch directory inside Linux>"
+wheelhouse = "<wheel cache>"
+extra_wheelhouses = []
+
+[safety]
+forbidden_hosts = []
+
+[server_a]
+host = "<Server A address>"
+username = "<SSH user that can write to the production root>"
+expected_hostname = "<output of 'hostname' on Server A>"
+port = "<SSH port>"
+auth = "<password>"
+password = ""
+known_hosts = "<known_hosts file>"
+production_root = "<absolute production root>"
+releases_dir = "<releases directory, e.g. 'releases'>"
+incoming_dir = "<staging directory, e.g. 'incoming'>"
+backups_dir = "<backup directory, e.g. 'backups'>"
+shared_dir = "<shared directory, e.g. 'shared'>"
+env_file = "<shared environment file, e.g. 'shared/config/.env'>"
+storage_dir = "<evidence storage directory, e.g. 'shared/storage'>"
+remote_python = "<Python 3.12 on the server>"
+required_dependencies = ["<command or .service unit>"]
+required_env = ["<environment variable>"]
+
+[server_a.services]
+backend = "<backend service name>"
+frontend = "<frontend service name>"
+
+[server_c]
+host = "<Server C address>"
+username = "<SSH user that can write to the production root>"
+expected_hostname = "<output of 'hostname' on Server C>"
+port = "<SSH port>"
+auth = "<password>"
+password = ""
+known_hosts = "<known_hosts file>"
+production_root = "<absolute production root>"
+releases_dir = "<releases directory, e.g. 'releases'>"
+incoming_dir = "<staging directory, e.g. 'incoming'>"
+backups_dir = "<backup directory, e.g. 'backups'>"
+shared_dir = "<shared directory, e.g. 'shared'>"
+env_file = "<worker environment file, e.g. 'shared/config/worker.env'>"
+storage_dir = "<worker storage directory, e.g. 'shared/storage'>"
+venv_dir = "<shared worker virtualenv, e.g. 'venv'>"
+remote_python = "<Python 3.12 on the server>"
+required_dependencies = ["<command or .service unit>"]
+min_free_mb = 1024
+
+[server_c.services]
+worker = "<worker service name>"
+
+[server_c.model_dirs]
+huggingface = "<Hugging Face cache directory>"
+embedding = "<embedding model directory>"
+
+[server_c.model_env]
+huggingface = "<environment variable for the Hugging Face cache>"
+embedding = "<environment variable for the embedding model>"
