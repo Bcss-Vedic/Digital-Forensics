@@ -259,7 +259,7 @@ def _section(name: str, cls, data: dict):
             "These settings are no longer supported: "
             + ", ".join(f"{name}.{key}" for key in sorted(old))
             + ".",
-            "Remove them. Releases are built only from the latest origin/main commit.",
+            "Remove them. Releases are built from the current local checkout.",
         )
     if issubclass(cls, ServerConfig) and (old := set(data) & RETIRED_KEYS):
         raise _retired(f"{name}.{key}" for key in old)

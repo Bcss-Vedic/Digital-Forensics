@@ -413,7 +413,7 @@ def base_meta(rel: Release, top: str, comp: str, contract: dict) -> dict:
             "git_commit": rel.git_commit,
             "git_branch": rel.git_branch,
             "snapshot_sha256": rel.snapshot_sha256,
-            "includes_uncommitted_changes": False,
+            "includes_uncommitted_changes": rel.local,
         },
         "target": {"os": "Ubuntu 24.04", "arch": "x86_64", "python": "3.12"},
         "compatibility": contract,

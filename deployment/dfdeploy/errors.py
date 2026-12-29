@@ -109,11 +109,11 @@ class ConnectionLostError(SSHError):
 
 
 class SourceError(DeployError):
-    """The isolated source commit cannot be obtained or trusted."""
+    """The local build source cannot be obtained or trusted."""
 
     exit_code = 11
     default_action = (
-        "Check that 'git fetch origin main' works in the repository and verify "
+        "Check that the local Git checkout is readable and verify "
         "local.repo_path. Nothing was deployed."
     )
 

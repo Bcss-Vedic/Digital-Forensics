@@ -1,14 +1,13 @@
-"""Isolated build source: the latest commit of origin/main.
+"""Local build source: the code currently present in the developer's checkout.
 
-The developer's working tree is never read as source and never modified. The only changes to the
-local repository are fetched objects, the remote-tracking ref and a temporary worktree entry.
+The working tree is read, never modified. Tracked files, local edits and untracked build
+inputs are included. Ignored files, secrets and model weights are refused later by the snapshot.
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,24 +17,23 @@ from .errors import SourceError
 from .reporting import Reporter
 from .versioning import COMMIT_RE, Snapshot, collect_sources, is_build_input
 
-# Fixed by policy: releases come only from this branch.
-REMOTE, BRANCH = "origin", "main"
-UPSTREAM = f"{REMOTE}/{BRANCH}"
 TOOL_DIR = "deployment"
 # Parts of this utility that take part in building a release.
 TOOL_PATHS = ("deploy.py", "dfdeploy/", "buildkit/")
 GIT_TIMEOUT = 300
 INHERITED_ENV = ("GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_CONFIG_GLOBAL")
+BUILD_ROOTS = ("backend", "frontend", "deploy")
 
 
 @dataclass
 class Source:
-    """The commit selected for this run and its build inputs."""
+    """The local checkout selected for this run and its build inputs."""
 
     commit: str
     branch: str
     epoch: int
     snapshot: Snapshot
+    local: bool = False
 
 
 def git_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -71,38 +69,6 @@ class Git:
         return r.stdout.decode("utf-8", "replace").rstrip("\n")
 
 
-def fetch_commit(git: Git) -> str:
-    """Fetch origin/main and return the commit that the remote advertises for it."""
-    if REMOTE not in git("remote").split():
-        raise SourceError(
-            f"The repository {git.repo} has no remote named '{REMOTE}'.",
-            f"Add the shared repository as '{REMOTE}', or verify local.repo_path.",
-        )
-    ref, tracking = f"refs/heads/{BRANCH}", f"refs/remotes/{UPSTREAM}"
-    # Only the remote-tracking ref moves. The '+' keeps it equal to the remote after a rewrite.
-    git("fetch", "--no-tags", "--no-recurse-submodules", "--", REMOTE, f"+{ref}:{tracking}")
-    commit = git("rev-parse", "--verify", f"{tracking}^{{commit}}")
-    advertised = [line.split() for line in git("ls-remote", "--", REMOTE, ref).splitlines()]
-    if not COMMIT_RE.fullmatch(commit) or [sha for sha, name in advertised if name == ref] != [
-        commit
-    ]:
-        raise SourceError(
-            f"The fetched commit {commit} does not match {UPSTREAM}.",
-            "The branch may have just moved. Run the command again.",
-        )
-    return commit
-
-
-def confirm_current(cfg: DeployConfig, exe: str, commit: str) -> None:
-    """Stop when origin/main moved during the build, so that no stale commit is deployed."""
-    latest = fetch_commit(Git(exe, Path(cfg.local.repo_path).resolve()))
-    if latest != commit:
-        raise SourceError(
-            f"{UPSTREAM} moved from {commit[:12]} to {latest[:12]} during the build.",
-            "Run the command again to build the latest commit. Nothing was deployed.",
-        )
-
-
 def tool_files(root: Path, names: list[str] | None = None) -> dict[str, bytes]:
     """Return the executable content of one copy of this utility."""
     if names is None:
@@ -121,102 +87,94 @@ def tool_files(root: Path, names: list[str] | None = None) -> dict[str, bytes]:
     }
 
 
-def check_tool(worktree: Path, tracked: list[str], where: str, local: Path = DEPLOY_DIR) -> None:
-    """Refuse to run when this utility differs from the one committed at ``where``."""
-    prefix = TOOL_DIR + "/"
-    committed = tool_files(
-        worktree / TOOL_DIR, [t[len(prefix) :] for t in tracked if t.startswith(prefix)]
-    )
-    if "deploy.py" not in committed:
+def check_tool(repo: Path, tool: Path = DEPLOY_DIR) -> None:
+    """Refuse to run when the local checkout does not contain this same utility."""
+    present = repo / TOOL_DIR / "deploy.py"
+    if not present.is_file():
         raise SourceError(
-            f"{where} does not contain the deployment utility ({TOOL_DIR}/deploy.py).",
-            f"Merge the reviewed deployment utility into {BRANCH}. A local copy is never used "
-            "to build a release. Nothing was deployed.",
+            f"{repo} does not contain the deployment utility ({TOOL_DIR}/deploy.py).",
+            "Run the command from a checkout that contains deployment/. Nothing was deployed.",
         )
-    running = tool_files(local)
+    committed = tool_files(repo / TOOL_DIR)
+    running = tool_files(tool)
     changed = [
         n for n in sorted(committed.keys() | running.keys()) if committed.get(n) != running.get(n)
     ]
     if changed:
         raise SourceError(
-            f"The deployment utility in {local} differs from the one committed in {where}.",
-            f"Update your checkout to {UPSTREAM}, or merge your changes first. Your local edits "
-            "were left in place and nothing was deployed.",
-            "\n".join(prefix + n for n in changed[:30]),
+            f"The deployment utility in {tool} differs from the one in {repo / TOOL_DIR}.",
+            "Run the deployment command from the same checkout that contains this utility. "
+            "Nothing was deployed.",
+            "\n".join(TOOL_DIR + "/" + n for n in changed[:30]),
         )
 
 
-def tracked_files(git: Git, commit: str) -> list[str]:
-    """List the files recorded in a commit."""
-    files = []
-    for entry in filter(None, git("ls-tree", "-r", "-z", "--full-tree", commit).split("\0")):
-        info, path = entry.split("\t", 1)
-        mode = info.split()[0]
-        if mode == "120000" and is_build_input(path):  # Windows checkouts may hide links
-            raise SourceError(f"Symlinks are not allowed in build inputs: {path}.",
-                              "Replace the link with a regular file.")  # fmt: skip
-        if mode != "160000":  # submodules carry no content
-            files.append(path)
-    return files
+def _listed(git: Git, *args: str) -> list[str]:
+    return [name for name in git("ls-files", "-z", *args).split("\0") if name]
 
 
-def verify_worktree(git: Git, commit: str) -> None:
-    """Confirm that the temporary worktree is detached, clean and at ``commit`` == origin/main."""
-    head, upstream = git("rev-parse", "HEAD"), git("rev-parse", f"refs/remotes/{UPSTREAM}")
-    if head != commit or upstream != commit:
+def local_files(git: Git, repo: Path) -> list[str]:
+    """Return current build-input paths, including local edits and untracked files."""
+    names = []
+    for rel in sorted(set(_listed(git) + _listed(git, "--others", "--exclude-standard"))):
+        if not is_build_input(rel):
+            continue
+        path = repo / rel
+        if path.is_symlink():
+            raise SourceError(
+                f"Symlinks are not allowed in build inputs: {rel}.",
+                "Replace the link with a regular file.",
+            )
+        if path.is_file():
+            names.append(rel)
+    return names
+
+
+def local_changes(git: Git) -> bool:
+    """Return whether any build input differs from the current commit."""
+    return bool(git("status", "--porcelain", "--untracked-files=all", "--", *BUILD_ROOTS))
+
+
+def read_local_snapshot(cfg: DeployConfig, exe: str) -> Snapshot:
+    """Read the current local build inputs."""
+    repo = Path(cfg.local.repo_path).resolve()
+    git = Git(exe, repo)
+    return collect_sources(repo, local_files(git, repo))
+
+
+def confirm_current(cfg: DeployConfig, exe: str, snapshot_sha256: str) -> None:
+    """Stop when the local build inputs changed during the build."""
+    latest = read_local_snapshot(cfg, exe)
+    if latest.sha256 != snapshot_sha256:
         raise SourceError(
-            f"The isolated worktree is at {head} and {UPSTREAM} is at {upstream}; expected {commit}.",
-            "Run the command again.",
+            "The local source changed during the build.",
+            "Run the command again to build the current local code. Nothing was deployed.",
         )
-    if git("rev-parse", "--abbrev-ref", "HEAD") != "HEAD":
-        raise SourceError("The isolated worktree is not detached.")
-    if git("status", "--porcelain", "--untracked-files=all"):
-        raise SourceError("The isolated worktree contains unexpected changes.")
-
-
-def _read_worktree(git: Git, tmp: Path, commit: str, tracked: list[str], where: str,
-                   rep: Reporter, tool: Path) -> Snapshot:  # fmt: skip
-    try:
-        tmp.mkdir(parents=True, exist_ok=True)
-        holder = Path(tempfile.mkdtemp(prefix="source-", dir=tmp)).resolve()
-    except OSError as exc:
-        raise SourceError(
-            f"Cannot create a worktree in {tmp}.", "Verify local.temp_dir.", str(exc)
-        ) from None
-    tree = holder / "src"
-    try:
-        git("worktree", "add", "--detach", "--quiet", str(tree), f"refs/remotes/{UPSTREAM}")
-        try:
-            verify_worktree(Git(git.exe, tree), commit)
-            check_tool(tree, tracked, where, tool)
-            return collect_sources(tree, tracked)
-        finally:
-            try:
-                git("worktree", "remove", str(tree))
-            except SourceError as exc:
-                rep.warning(f"Could not remove the temporary worktree {tree}: {exc.detail}")
-    finally:
-        if not any(holder.iterdir()):
-            holder.rmdir()
 
 
 def load_source(cfg: DeployConfig, exe: str, rep: Reporter, tool: Path = DEPLOY_DIR) -> Source:
-    """Read the build inputs from a temporary detached worktree of the latest origin/main."""
+    """Read the build inputs from the current local checkout."""
     repo = Path(cfg.local.repo_path).resolve()
     git = Git(exe, repo)
     if Path(git("rev-parse", "--show-toplevel")).resolve() != repo:
         raise SourceError(f"{repo} is not the root of a Git repository.", "Verify local.repo_path.")
-    rep.info(f"Fetching {UPSTREAM} in {repo}")
-    commit = fetch_commit(git)
-    rep.commit = commit
-    rep.success(f"Git commit: {commit} ({UPSTREAM})", commit=commit, branch=UPSTREAM)
-    tracked = tracked_files(git, commit)
-    where = f"{UPSTREAM} ({commit[:12]})"
-    if f"{TOOL_DIR}/deploy.py" not in tracked:
-        check_tool(repo, [], where, tool)  # always raises; avoids a needless checkout
-    snapshot = _read_worktree(git, Path(cfg.local.temp_dir), commit, tracked, where, rep, tool)
+    commit = git("rev-parse", "--verify", "HEAD^{commit}")
+    if not COMMIT_RE.fullmatch(commit):
+        raise SourceError(f"The local checkout has no usable commit: {commit}.")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    check_tool(repo, tool)
+    snapshot = collect_sources(repo, local_files(git, repo))
     if not snapshot.files:
-        raise SourceError(f"No build inputs were found in {where}.", "Verify local.repo_path.")
-    rep.success(f"Read {len(snapshot.files)} committed files from an isolated worktree")
-    rep.info("Local changes, local commits and untracked files are excluded")
-    return Source(commit, UPSTREAM, int(git("show", "-s", "--format=%ct", commit)), snapshot)
+        raise SourceError(f"No build inputs were found in {repo}.", "Verify local.repo_path.")
+    changed = local_changes(git)
+    rep.commit = commit
+    label = f"{branch}, with local changes" if changed else branch
+    rep.success(f"Git commit: {commit} ({label})", commit=commit, branch=branch)
+    rep.success(f"Read {len(snapshot.files)} files from the current local checkout")
+    if changed:
+        rep.warning("Local edits and untracked build files are included in this release")
+    else:
+        rep.info("The local build inputs match the current commit")
+    return Source(
+        commit, branch, int(git("show", "-s", "--format=%ct", commit)), snapshot, changed
+    )

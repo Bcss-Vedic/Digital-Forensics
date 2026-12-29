@@ -51,7 +51,7 @@ def is_build_input(rel: str) -> bool:
 
 
 def collect_sources(repo: Path, tracked: Iterable[str]) -> Snapshot:
-    """Read the tracked build inputs, refusing secrets, model weights and links."""
+    """Read the build inputs, refusing secrets, model weights and links."""
     repo = Path(repo)
     files = {}
     for rel in sorted(r for r in tracked if is_build_input(r)):
@@ -94,6 +94,7 @@ class Release:
     snapshot_sha256: str
     epoch: int
     prefix: str = ""
+    local: bool = False
 
     def worker_id(self, worker_prefix: str) -> str:
         """Return the same identifier with the worker prefix."""
@@ -154,6 +155,7 @@ def make_release(
     commit: str,
     branch: str,
     epoch: int,
+    local_digest: str = "",
 ) -> Release:
     """Derive the release identifier from configuration and the source commit."""
     if not COMMIT_RE.fullmatch(commit):
@@ -168,5 +170,10 @@ def make_release(
         raise ConfigError(f"Invalid release type '{rtype}'.", "Correct release.release_type.")
     if not re.fullmatch(r"\d+\.\d+\.\d+([.][0-9A-Za-z.]+)?", app_version):
         raise ConfigError(f"Invalid application version '{app_version}'")
-    rid = "-".join(p for p in (cfg.prefix, app_version, rtype, commit[: cfg.hash_length]) if p)
-    return Release(rid, app_version, rtype, commit, branch, snap.sha256, epoch, cfg.prefix)
+    parts = [cfg.prefix, app_version, rtype, commit[: cfg.hash_length]]
+    if local_digest:
+        parts.append(local_digest[: cfg.hash_length])
+    rid = "-".join(p for p in parts if p)
+    return Release(
+        rid, app_version, rtype, commit, branch, snap.sha256, epoch, cfg.prefix, bool(local_digest)
+    )

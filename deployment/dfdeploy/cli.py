@@ -23,7 +23,7 @@ from .transport import make_transport
 from .versioning import Release, Snapshot, make_release
 
 STAGE_CONFIG = "Validating configuration"
-STAGE_SOURCE = "Validating Git main source"
+STAGE_SOURCE = "Validating local source"
 STAGE_LOCAL = "Validating local build environment"
 STAGE_PACKAGE = "Packaging and validating release"
 STAGE_ROLLBACK = "Rolling back to the previous release"
@@ -40,7 +40,7 @@ KIT_FILES = (
     "worker/requirements.lock",
 )
 MODES = {
-    "dry-run": "fetch origin/main, check the configuration and print the plan without contacting a server",
+    "dry-run": "read the current local code, check the configuration and print the plan without contacting a server",
     "preflight": "inspect the server without changing it",
     "build-only": "build artifacts without contacting the server",
     "rollback": "reselect the previous release, restoring it from backup if needed",
@@ -57,7 +57,7 @@ def parser() -> argparse.ArgumentParser:
     """Create the argument parser."""
     p = _Parser(
         prog="deploy.py",
-        description="Build the latest origin/main commit and deploy it to one server in a single command. "
+        description="Build the current local code and deploy it to one server in a single command. "
         "Services, ports and startup configuration are never modified.",
     )
     target = p.add_mutually_exclusive_group()
@@ -209,7 +209,7 @@ class Workflow:
             if self.mode == "preflight":
                 return f"Preflight checks for {self.server.name} passed. Nothing was changed."
             self._build()
-            self.make.confirm_current(self.cfg, self.git, self.release.git_commit)
+            self.make.confirm_current(self.cfg, self.git, self.snapshot.sha256)
             d.deploy(self.artifacts)
             return f"Artifacts for {self.release_name} deployed to {self.server.name}."
         finally:
@@ -244,6 +244,7 @@ class Workflow:
         release = self.release = make_release(
             self.snapshot, self.cfg.release, self.args.version,
             commit=source.commit, branch=source.branch, epoch=source.epoch,
+            local_digest=source.snapshot.sha256 if source.local else "",
         )  # fmt: skip
         worker = "worker" in self.server.components
         self.release_name = (

@@ -1,13 +1,13 @@
 # Digital Forensics deployment
 
-`deployment/deploy.py` builds protected application artifacts from the latest `origin/main` commit and places them on one server.
+`deployment/deploy.py` builds protected application artifacts from the current local checkout and places them on one server.
 
 ```bash
 python deployment/deploy.py --server-a    # compiled backend and prebuilt frontend
 python deployment/deploy.py --server-c    # compiled Celery worker
 ```
 
-Each command works alone and contacts only its own server. Both run the whole workflow: configuration, source isolation, build, packaging, transfer, verification and reporting.
+Each command works alone and contacts only its own server. Both run the whole workflow: configuration, local source, build, packaging, transfer, verification and reporting.
 
 > **Limits.** The commands deploy files only. They never start, stop, restart, enable or disable a service, never edit systemd units, users, environment or ports, and never migrate databases or install models.
 
@@ -21,7 +21,7 @@ Two outcomes are reported separately:
 | Requirement | Details |
 | --- | --- |
 | Python | 3.11 or newer to run the tool; 3.12 recommended |
-| Git | A clone whose `origin` remote has a `main` branch. `git fetch origin main` must work without a prompt |
+| Git | A local Git checkout of the project. The command reads the code currently in that checkout |
 | Node.js and npm | For `--server-a`. Vite 6 supports Node.js 18, 20 or 22+ |
 | OpenSSH or Paramiko | Key and agent authentication use the system SSH client. Passwords need `pip install -r deployment/requirements.txt` |
 | Linux build environment | x86_64 Ubuntu 24.04 with Nuitka, used natively, through WSL 2 or through Docker |
@@ -123,13 +123,13 @@ Add one of these to `--server-a` or `--server-c`:
 
 ## 4. Source and versioning
 
-Every run fetches `origin/main`, confirms the commit against the remote and reads the tracked build inputs from a temporary detached worktree below `local.temp_dir`. Before transferring, it checks that `origin/main` has not moved.
+Every run reads the current local checkout named by `local.repo_path`. Tracked files, local edits and untracked build files are included. Ignored files are left out. Before transferring, it checks that those local build files have not changed during the build.
 
-Your branch, index, local commits, edits and untracked files are left alone and never used. `VITE_*` variables from your shell are ignored; use `[build.frontend_env]` instead.
+The working tree is read and never modified. `VITE_*` variables from your shell are ignored; use `[build.frontend_env]` instead.
 
-The copy of the tool you run (`deploy.py`, `dfdeploy/`, `buildkit/`) must match the one in that commit. If it differs, update your clone or merge your change.
+The copy of the tool you run (`deploy.py`, `dfdeploy/`, `buildkit/`) must match the one in that local checkout. If it differs, run the command from the same checkout.
 
-IDs look like `<prefix>-<version>[-<type>]-<commit>`. The worker uses `worker_prefix`. Both `RELEASE.json` files share `deployment_id`, the full commit and the contract digest. Use the same `[release]` values across the team so the IDs match.
+IDs look like `<prefix>-<version>[-<type>]-<commit>`. If the local build files differ from that commit, the ID also includes a short hash of those files. The worker uses `worker_prefix`. Both `RELEASE.json` files share `deployment_id`, the full commit and the contract digest. Use the same `[release]` values across the team so the IDs match.
 
 Existing releases are never overwritten. To deploy the same commit again, pass another `--version`. Every run builds fresh into `<output_dir>/<release>/<timestamp>/`. Earlier artifacts are kept for reference and never deployed.
 
@@ -217,7 +217,7 @@ Logs are JSON lines in `<log_dir>/deploy-<timestamp>.jsonl`.
 
 | Message | Fix |
 | --- | --- |
-| `does not contain the deployment utility` | Merge `deployment/` into `main` |
+| `does not contain the deployment utility` | Run the command from a checkout that contains `deployment/` |
 | `is not in the Server A freeze` | Add pins to `buildkit/backend/server-a-freeze.txt` or `encoder-pins.txt` and rerun `setup_build_env.sh` |
 | `Worker imports new third-party modules` | Update `buildkit/worker/requirements.lock` and `external-modules.txt`, and upgrade the shared runtime |
 | `runtime does not match requirements.lock` | Align `venv_dir` with the lock |
